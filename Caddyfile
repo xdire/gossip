@@ -1,0 +1,45 @@
+# Gossip — Caddy Reverse Proxy Configuration
+#
+# Replace {$DOMAIN} below with your actual domain, or set the DOMAIN
+# environment variable in your .env file.
+#
+# Caddy automatically:
+#   - Obtains and renews Let's Encrypt certificates
+#   - Redirects HTTP → HTTPS
+#   - Enables HTTP/2 and HTTP/3
+#   - Provides OCSP stapling
+#
+# For local development, use "localhost" as the domain and Caddy
+# will generate a self-signed certificate automatically.
+
+{$DOMAIN:localhost} {
+	# Proxy all traffic to the Gossip application
+	reverse_proxy gossip:8080
+
+	# Compression
+	encode gzip zstd
+
+	# Security headers for SSL compliance
+	header {
+		# HSTS — tells browsers to always use HTTPS
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		# Prevent clickjacking
+		X-Frame-Options "SAMEORIGIN"
+		# Prevent MIME type sniffing
+		X-Content-Type-Options "nosniff"
+		# XSS protection
+		X-XSS-Protection "1; mode=block"
+		# Referrer policy
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# Remove server identification
+		-Server
+	}
+
+	# Logging
+	log {
+		output file /data/access.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+	}
+}

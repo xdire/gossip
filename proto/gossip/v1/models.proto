@@ -1,0 +1,125 @@
+syntax = "proto3";
+
+package gossip.v1;
+
+option go_package = "github.com/xdire/gossip/pkg/proto;gossippb";
+
+import "google/protobuf/timestamp.proto";
+
+// ─── Core Section Model ───────────────────────────────────────────────
+
+// SectionKind enumerates the group-type assets
+enum SectionKind {
+  SECTION_KIND_UNSPECIFIED = 0;
+  SECTION_KIND_PAGE       = 1;  // standalone page
+  SECTION_KIND_MENU       = 2;  // navigation menu
+  SECTION_KIND_ARTICLE    = 3;  // blog post / article
+  SECTION_KIND_WIDGET     = 4;  // reusable widget block
+  SECTION_KIND_FORM       = 5;  // inquiry form
+}
+
+// Placement hint for menus
+enum MenuPlacement {
+  MENU_PLACEMENT_UNSPECIFIED = 0;
+  MENU_PLACEMENT_TOP         = 1;
+  MENU_PLACEMENT_LEFT        = 2;
+  MENU_PLACEMENT_RIGHT       = 3;
+  MENU_PLACEMENT_FOOTER      = 4;
+}
+
+// Section is the core grouping record. It maps 1-to-1 with an object
+// storage folder and its _meta.yaml reflection.
+message Section {
+  string id          = 1;  // UUID
+  string parent_id   = 2;  // empty = root
+  string slug        = 3;  // URL path segment
+  string title       = 4;
+  SectionKind kind   = 5;
+  int32 sort_order   = 6;
+  bool enabled       = 7;
+  map<string, string> attributes = 8;  // display KVs
+  MenuPlacement menu_placement   = 9;
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp updated_at = 11;
+}
+
+// ─── Object (asset within a section) ──────────────────────────────────
+
+enum ObjectType {
+  OBJECT_TYPE_UNSPECIFIED = 0;
+  OBJECT_TYPE_IMAGE       = 1;
+  OBJECT_TYPE_TEXT_BLOCK   = 2;
+  OBJECT_TYPE_HTML         = 3;
+  OBJECT_TYPE_FILE         = 4;
+  OBJECT_TYPE_LINK         = 5;
+}
+
+message SectionObject {
+  string id          = 1;
+  string section_id  = 2;
+  string object_key  = 3;  // S3 key within section folder
+  ObjectType type    = 4;
+  string name        = 5;
+  string content_type = 6; // MIME
+  int64 size_bytes   = 7;
+  int32 sort_order   = 8;
+  bool enabled       = 9;
+  map<string, string> attributes = 10;
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+}
+
+// ─── Inquiry (contact form submission) ────────────────────────────────
+
+message Inquiry {
+  string id           = 1;
+  string section_id   = 2;  // which form section produced this
+  string name         = 3;
+  string email        = 4;
+  string subject      = 5;
+  string body         = 6;
+  map<string, string> fields = 7;  // extra dynamic fields
+  bool   read         = 8;
+  google.protobuf.Timestamp created_at = 9;
+}
+
+// ─── Auth ─────────────────────────────────────────────────────────────
+
+message AuthCodeRequest {
+  string login    = 1;
+  string password = 2;
+}
+
+message AuthCodeResponse {
+  bool   ok      = 1;
+  string message = 2; // "code sent to email"
+}
+
+message AuthVerifyRequest {
+  string login = 1;
+  string code  = 2;
+}
+
+message AuthVerifyResponse {
+  string token   = 1; // JWT
+  int64  expires = 2; // unix timestamp
+}
+
+// ─── Site Tree ────────────────────────────────────────────────────────
+
+message TreeNode {
+  Section section          = 1;
+  repeated TreeNode children = 2;
+}
+
+message SiteTree {
+  repeated TreeNode roots = 1;
+}
+
+// ─── Meta (YAML-serializable snapshot of section + objects) ───────────
+
+message SectionMeta {
+  Section section                  = 1;
+  repeated SectionObject objects   = 2;
+  repeated SectionMeta children    = 3;
+}

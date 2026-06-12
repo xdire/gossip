@@ -1,0 +1,8 @@
+.git
+.env
+*.md
+data/
+certs/
+frontend/node_modules
+frontend/build
+*.tar.gz

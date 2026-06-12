@@ -1,0 +1,119 @@
+# Gossip Blogging Engine — Docker Compose
+# Runs on a $5–$10 DigitalOcean droplet (1GB RAM)
+#
+# Services:
+#   gossip  — Go application serving API + compiled React frontend
+#   minio   — S3-compatible object storage for media/files
+#   caddy   — Reverse proxy with automatic Let's Encrypt SSL
+#
+# Quick start:
+#   1. Copy .env.example to .env and edit values
+#   2. docker compose up -d
+#   3. Visit https://yourdomain.com/admin/login
+
+services:
+  # ── Gossip Application ───────────────────────────────────────────────
+  gossip:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: gossip-app
+    restart: unless-stopped
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      - GOSSIP_HOST=0.0.0.0
+      - GOSSIP_PORT=8080
+      - GOSSIP_FRONTEND_DIR=/app/frontend/build
+      - GOSSIP_DB_PATH=/app/data/db
+      - GOSSIP_RSA_KEY_PATH=/app/certs
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-gossip}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-gossipSecretKey123}
+      - MINIO_BUCKET=${MINIO_BUCKET:-gossip}
+      - GOSSIP_ADMIN_LOGIN=${GOSSIP_ADMIN_LOGIN:-admin}
+      - GOSSIP_ADMIN_PASS_HASH=${GOSSIP_ADMIN_PASS_HASH:-}
+      - GOSSIP_ADMIN_EMAIL=${GOSSIP_ADMIN_EMAIL:-}
+      - GOSSIP_SMTP_HOST=${GOSSIP_SMTP_HOST:-}
+      - GOSSIP_SMTP_PORT=${GOSSIP_SMTP_PORT:-587}
+      - GOSSIP_SMTP_USER=${GOSSIP_SMTP_USER:-}
+      - GOSSIP_SMTP_PASS=${GOSSIP_SMTP_PASS:-}
+      - GOSSIP_SMTP_FROM=${GOSSIP_SMTP_FROM:-}
+      - GOSSIP_SITE_NAME=${GOSSIP_SITE_NAME:-Gossip}
+      - GOSSIP_BASE_URL=${GOSSIP_BASE_URL:-https://localhost}
+      - GOGC=50
+    volumes:
+      - gossip-db:/app/data/db
+      - gossip-certs:/app/certs
+    # Not exposed externally — Caddy proxies to this
+    expose:
+      - "8080"
+    networks:
+      - gossip-net
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/api/site/tree"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # ── MinIO Object Storage ─────────────────────────────────────────────
+  minio:
+    image: minio/minio:latest
+    container_name: gossip-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ACCESS_KEY:-gossip}
+      - MINIO_ROOT_PASSWORD=${MINIO_SECRET_KEY:-gossipSecretKey123}
+    volumes:
+      - minio-data:/data
+    # Not exposed externally — only gossip app connects to it
+    expose:
+      - "9000"
+      - "9001"
+    networks:
+      - gossip-net
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ── Caddy Reverse Proxy (Automatic SSL) ──────────────────────────────
+  caddy:
+    image: caddy:2-alpine
+    container_name: gossip-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"  # HTTP/3
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - gossip-net
+    mem_limit: 64m
+    depends_on:
+      - gossip
+
+volumes:
+  gossip-db:
+    driver: local
+  gossip-certs:
+    driver: local
+  minio-data:
+    driver: local
+  caddy-data:
+    driver: local
+  caddy-config:
+    driver: local
+
+networks:
+  gossip-net:
+    driver: bridge

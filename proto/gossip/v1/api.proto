@@ -1,0 +1,166 @@
+syntax = "proto3";
+
+package gossip.v1;
+
+option go_package = "github.com/xdire/gossip/pkg/proto;gossippb";
+
+import "gossip/v1/models.proto";
+
+// ─── Public Site API ──────────────────────────────────────────────────
+
+message GetTreeRequest {
+  int32 depth = 1; // 0 = unlimited
+}
+
+message GetSectionRequest {
+  string path = 1; // slash-separated slug path, e.g. "blog/my-post"
+}
+
+message GetSectionResponse {
+  Section section                  = 1;
+  repeated SectionObject objects   = 2;
+  repeated Section children        = 3;
+  repeated Section menus           = 4; // menus visible in this section
+}
+
+message SubmitInquiryRequest {
+  string section_id          = 1;
+  string name                = 2;
+  string email               = 3;
+  string subject             = 4;
+  string body                = 5;
+  map<string, string> fields = 6;
+}
+
+message SubmitInquiryResponse {
+  bool   ok      = 1;
+  string message = 2;
+}
+
+service SiteService {
+  rpc GetTree(GetTreeRequest) returns (SiteTree);
+  rpc GetSection(GetSectionRequest) returns (GetSectionResponse);
+  rpc SubmitInquiry(SubmitInquiryRequest) returns (SubmitInquiryResponse);
+}
+
+// ─── Admin API ────────────────────────────────────────────────────────
+
+message ListSectionsRequest {
+  string parent_id = 1; // empty = root
+  SectionKind kind = 2; // filter
+}
+
+message ListSectionsResponse {
+  repeated Section sections = 1;
+}
+
+message CreateSectionRequest {
+  Section section = 1;
+}
+
+message UpdateSectionRequest {
+  Section section = 1;
+}
+
+message DeleteSectionRequest {
+  string id = 1;
+}
+
+message ReorderSectionsRequest {
+  repeated string ids = 1; // ordered list of section ids
+}
+
+message UploadObjectRequest {
+  string section_id   = 1;
+  string filename     = 2;
+  string content_type = 3;
+  bytes  data         = 4;
+  map<string, string> attributes = 5;
+}
+
+message UploadObjectResponse {
+  SectionObject object = 1;
+}
+
+message UpdateObjectRequest {
+  SectionObject object = 1;
+}
+
+message DeleteObjectRequest {
+  string id = 1;
+}
+
+message ListObjectsRequest {
+  string section_id = 1;
+}
+
+message ListObjectsResponse {
+  repeated SectionObject objects = 1;
+}
+
+message ReorderObjectsRequest {
+  string section_id   = 1;
+  repeated string ids  = 2;
+}
+
+message ListInquiriesRequest {
+  string section_id = 1;
+  int32  limit      = 2;
+  int32  offset     = 3;
+}
+
+message ListInquiriesResponse {
+  repeated Inquiry inquiries = 1;
+  int32 total                = 2;
+}
+
+message MarkInquiryReadRequest {
+  string id   = 1;
+  bool   read = 2;
+}
+
+message ExportRequest {}
+
+message ExportResponse {
+  bytes  archive_data = 1; // tar.gz
+  string filename     = 2;
+}
+
+message ImportRequest {
+  bytes archive_data = 1;
+}
+
+message ImportResponse {
+  bool   ok      = 1;
+  string message = 2;
+}
+
+message Empty {}
+
+service AdminService {
+  // Auth
+  rpc RequestAuthCode(AuthCodeRequest) returns (AuthCodeResponse);
+  rpc VerifyAuthCode(AuthVerifyRequest) returns (AuthVerifyResponse);
+
+  // Sections
+  rpc ListSections(ListSectionsRequest) returns (ListSectionsResponse);
+  rpc CreateSection(CreateSectionRequest) returns (Section);
+  rpc UpdateSection(UpdateSectionRequest) returns (Section);
+  rpc DeleteSection(DeleteSectionRequest) returns (Empty);
+  rpc ReorderSections(ReorderSectionsRequest) returns (Empty);
+
+  // Objects
+  rpc ListObjects(ListObjectsRequest) returns (ListObjectsResponse);
+  rpc UploadObject(UploadObjectRequest) returns (UploadObjectResponse);
+  rpc UpdateObject(UpdateObjectRequest) returns (SectionObject);
+  rpc DeleteObject(DeleteObjectRequest) returns (Empty);
+  rpc ReorderObjects(ReorderObjectsRequest) returns (Empty);
+
+  // Inquiries
+  rpc ListInquiries(ListInquiriesRequest) returns (ListInquiriesResponse);
+  rpc MarkInquiryRead(MarkInquiryReadRequest) returns (Empty);
+
+  // Export / Import
+  rpc Export(ExportRequest) returns (ExportResponse);
+  rpc Import(ImportRequest) returns (ImportResponse);
+}

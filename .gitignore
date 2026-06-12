@@ -1,0 +1,21 @@
+# Build artifacts
+/gossip
+frontend/build/
+frontend/node_modules/
+
+# Config & secrets
+.env
+gossip.json
+certs/
+
+# Data
+data/
+
+# Docker
+backup-*/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo

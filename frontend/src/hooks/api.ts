@@ -152,16 +152,22 @@ export const adminApi = {
     });
   },
 
-  createTextBlock: (sectionId: string, name: string, content: string) =>
+  createTextBlock: (sectionId: string, name: string, content: string, attributes?: Record<string, string>) =>
     apiFetch<SectionObject>(`/api/admin/sections/${sectionId}/objects/text`, {
       method: 'POST',
-      body: JSON.stringify({ name, content }),
+      body: JSON.stringify({ name, content, attributes: attributes || {} }),
     }),
 
   createLinkObject: (sectionId: string, name: string, href: string, attributes?: Record<string, string>) =>
     apiFetch<SectionObject>(`/api/admin/sections/${sectionId}/objects/link`, {
       method: 'POST',
       body: JSON.stringify({ name, href, attributes: attributes || {} }),
+    }),
+
+  createSectionRef: (sectionId: string, refSectionId: string, name?: string) =>
+    apiFetch<SectionObject>(`/api/admin/sections/${sectionId}/objects/ref`, {
+      method: 'POST',
+      body: JSON.stringify({ ref_section_id: refSectionId, name: name || '' }),
     }),
 
   updateObject: (id: string, data: Partial<SectionObject>) =>

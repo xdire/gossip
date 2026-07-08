@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -165,8 +166,13 @@ func (h *AdminHandler) CreateSection(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if sec.Slug == "" {
-		writeError(w, 400, "slug is required")
-		return
+		if sec.Kind == database.KindWidget {
+			// Auto-generate a non-navigable slug for inline content groups
+			sec.Slug = fmt.Sprintf("grp-%x", time.Now().UnixNano())
+		} else {
+			writeError(w, 400, "slug is required")
+			return
+		}
 	}
 
 	if err := h.DB.CreateSection(&sec); err != nil {
@@ -174,7 +180,23 @@ func (h *AdminHandler) CreateSection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Sync _meta.yaml
+	// Auto-create SECTION_REF in parent's objects for non-menu child sections
+	if sec.ParentID != "" && sec.Kind != database.KindMenu {
+		parentObjs, _ := h.DB.ListObjects(sec.ParentID)
+		ref := &database.SectionObject{
+			SectionID:   sec.ParentID,
+			ObjectKey:   sec.ID,
+			Type:        database.ObjSectionRef,
+			Name:        sec.Title,
+			ContentType: "application/x-section-ref",
+			SortOrder:   len(parentObjs),
+			Enabled:     true,
+			Attributes:  map[string]string{},
+		}
+		_ = h.DB.CreateObject(ref)
+		go h.MetaSync.SyncSection(sec.ParentID)
+	}
+
 	go h.MetaSync.SyncSection(sec.ID)
 
 	writeJSON(w, 201, sec)
@@ -211,6 +233,16 @@ func (h *AdminHandler) UpdateSection(w http.ResponseWriter, r *http.Request) {
 
 func (h *AdminHandler) DeleteSection(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+
+	// Clean up SECTION_REF objects pointing to this section before deleting
+	refs, _ := h.DB.FindSectionRefsByTarget(id)
+	for _, ref := range refs {
+		_ = h.DB.DeleteObject(ref.ID)
+		if ref.SectionID != "" {
+			go h.MetaSync.SyncSection(ref.SectionID)
+		}
+	}
+
 	if err := h.DB.DeleteSection(id); err != nil {
 		writeError(w, 500, "failed to delete section")
 		return
@@ -346,12 +378,16 @@ func (h *AdminHandler) UploadObject(w http.ResponseWriter, r *http.Request) {
 func (h *AdminHandler) UploadTextBlock(w http.ResponseWriter, r *http.Request) {
 	sectionID := chi.URLParam(r, "sectionId")
 	var req struct {
-		Name    string `json:"name"`
-		Content string `json:"content"` // HTML content from editor
+		Name       string            `json:"name"`
+		Content    string            `json:"content"` // HTML content from editor
+		Attributes map[string]string `json:"attributes"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, 400, "invalid request")
 		return
+	}
+	if req.Attributes == nil {
+		req.Attributes = make(map[string]string)
 	}
 
 	sec, err := h.DB.GetSection(sectionID)
@@ -378,6 +414,7 @@ func (h *AdminHandler) UploadTextBlock(w http.ResponseWriter, r *http.Request) {
 		ContentType: "text/html",
 		SizeBytes:   int64(len(data)),
 		Enabled:     true,
+		Attributes:  req.Attributes,
 	}
 	existing, _ := h.DB.ListObjects(sectionID)
 	obj.SortOrder = len(existing)
@@ -427,6 +464,55 @@ func (h *AdminHandler) CreateLinkObject(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	go h.MetaSync.SyncSection(sectionID)
+	writeJSON(w, 201, obj)
+}
+
+func (h *AdminHandler) CreateSectionRefObject(w http.ResponseWriter, r *http.Request) {
+	sectionID := chi.URLParam(r, "sectionId")
+	var req struct {
+		RefSectionID string            `json:"ref_section_id"`
+		Name         string            `json:"name"`
+		Attributes   map[string]string `json:"attributes"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, 400, "invalid request")
+		return
+	}
+	if req.RefSectionID == "" {
+		writeError(w, 400, "ref_section_id required")
+		return
+	}
+	refSec, err := h.DB.GetSection(req.RefSectionID)
+	if err != nil || refSec == nil {
+		writeError(w, 404, "referenced section not found")
+		return
+	}
+	if req.Name == "" {
+		req.Name = refSec.Title
+		if req.Name == "" {
+			req.Name = refSec.Slug
+		}
+	}
+	if req.Attributes == nil {
+		req.Attributes = make(map[string]string)
+	}
+
+	existing, _ := h.DB.ListObjects(sectionID)
+	obj := &database.SectionObject{
+		SectionID:   sectionID,
+		ObjectKey:   req.RefSectionID,
+		Type:        database.ObjSectionRef,
+		Name:        req.Name,
+		ContentType: "application/x-section-ref",
+		SortOrder:   len(existing),
+		Enabled:     true,
+		Attributes:  req.Attributes,
+	}
+	if err := h.DB.CreateObject(obj); err != nil {
+		writeError(w, 500, "failed to create section ref")
+		return
+	}
 	go h.MetaSync.SyncSection(sectionID)
 	writeJSON(w, 201, obj)
 }

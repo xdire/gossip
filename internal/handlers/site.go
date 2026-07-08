@@ -63,13 +63,20 @@ func filterEnabledTree(nodes []database.TreeNode) []database.TreeNode {
 
 // ─── GET /api/site/section/{path...} ──────────────────────────────────
 
+type WidgetSection struct {
+	Section database.Section         `json:"section"`
+	Objects []database.SectionObject `json:"objects"`
+}
+
 type SectionResponse struct {
-	Section   database.Section                    `json:"section"`
-	FullPath  string                              `json:"full_path"`
-	Objects   []database.SectionObject            `json:"objects"`
-	Children  []database.Section                  `json:"children"`
-	Menus     []database.Section                  `json:"menus"`
-	MenuItems map[string][]database.SectionObject `json:"menu_items"`
+	Section            database.Section                    `json:"section"`
+	FullPath           string                              `json:"full_path"`
+	Objects            []database.SectionObject            `json:"objects"`
+	Children           []database.Section                  `json:"children"`
+	Menus              []database.Section                  `json:"menus"`
+	MenuItems          map[string][]database.SectionObject `json:"menu_items"`
+	Widgets            []WidgetSection                     `json:"widgets"`
+	ReferencedSections map[string]database.Section         `json:"referenced_sections"`
 }
 
 func (h *SiteHandler) GetSection(w http.ResponseWriter, r *http.Request) {
@@ -98,17 +105,60 @@ func (h *SiteHandler) GetSection(w http.ResponseWriter, r *http.Request) {
 		return enabledObjects[i].SortOrder < enabledObjects[j].SortOrder
 	})
 
-	// Get children
+	// Resolve SECTION_REF objects → referenced sections map
+	referencedSections := map[string]database.Section{}
+	for _, obj := range enabledObjects {
+		if obj.Type == database.ObjSectionRef {
+			if refSec, err := h.DB.GetSection(obj.ObjectKey); err == nil && refSec != nil {
+				referencedSections[obj.ObjectKey] = *refSec
+			}
+		}
+	}
+
+	// Get children; split by kind
 	children, _ := h.DB.ListSectionsByParent(sec.ID)
-	enabledChildren := filterEnabledSections(children)
-	sort.Slice(enabledChildren, func(i, j int) bool {
-		return enabledChildren[i].SortOrder < enabledChildren[j].SortOrder
+	var contentChildren []database.Section
+	var widgetChildren []database.Section
+	for _, c := range children {
+		if !c.Enabled {
+			continue
+		}
+		switch c.Kind {
+		case database.KindWidget:
+			widgetChildren = append(widgetChildren, c)
+		case database.KindMenu:
+			// menus resolved separately
+		default:
+			contentChildren = append(contentChildren, c)
+		}
+	}
+	sort.Slice(contentChildren, func(i, j int) bool {
+		return contentChildren[i].SortOrder < contentChildren[j].SortOrder
 	})
+	sort.Slice(widgetChildren, func(i, j int) bool {
+		return widgetChildren[i].SortOrder < widgetChildren[j].SortOrder
+	})
+
+	// Load objects for each widget child
+	var widgets []WidgetSection
+	for _, w := range widgetChildren {
+		wObjs, _ := h.DB.ListObjects(w.ID)
+		var enabled []database.SectionObject
+		for _, o := range wObjs {
+			if o.Enabled {
+				enabled = append(enabled, o)
+			}
+		}
+		sort.Slice(enabled, func(i, j int) bool {
+			return enabled[i].SortOrder < enabled[j].SortOrder
+		})
+		widgets = append(widgets, WidgetSection{Section: w, Objects: enabled})
+	}
 
 	// Get menus visible at this level
 	menus := h.resolveMenus(sec)
 
-	// Fetch link objects for each menu to avoid second round-trips from the client
+	// Fetch link objects for each menu
 	menuItems := map[string][]database.SectionObject{}
 	for _, menu := range menus {
 		items, _ := h.DB.ListObjects(menu.ID)
@@ -125,12 +175,14 @@ func (h *SiteHandler) GetSection(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, 200, SectionResponse{
-		Section:   *sec,
-		FullPath:  path,
-		Objects:   enabledObjects,
-		Children:  enabledChildren,
-		Menus:     menus,
-		MenuItems: menuItems,
+		Section:            *sec,
+		FullPath:           path,
+		Objects:            enabledObjects,
+		Children:           contentChildren,
+		Menus:              menus,
+		MenuItems:          menuItems,
+		Widgets:            widgets,
+		ReferencedSections: referencedSections,
 	})
 }
 

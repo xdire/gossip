@@ -16,11 +16,12 @@ export enum MenuPlacement {
 }
 
 export enum ObjectType {
-  IMAGE      = 1,
+  IMAGE       = 1,
   TEXT_BLOCK  = 2,
-  HTML       = 3,
-  FILE       = 4,
-  LINK       = 5,
+  HTML        = 3,
+  FILE        = 4,
+  LINK        = 5,
+  SECTION_REF = 6,
 }
 
 export interface Section {
@@ -64,6 +65,11 @@ export interface Inquiry {
   created_at: string;
 }
 
+export interface WidgetSection {
+  section: Section;
+  objects: SectionObject[];
+}
+
 export interface TreeNode {
   section: Section;
   children?: TreeNode[];
@@ -80,6 +86,8 @@ export interface SectionResponse {
   children: Section[];
   menus: Section[];
   menu_items: Record<string, SectionObject[]>;
+  widgets: WidgetSection[];
+  referenced_sections: Record<string, Section>;
 }
 
 // ─── API Request/Response types ───────────────────────────────────────

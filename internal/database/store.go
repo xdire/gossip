@@ -57,11 +57,12 @@ type Section struct {
 type ObjectType int
 
 const (
-	ObjImage     ObjectType = 1
-	ObjTextBlock ObjectType = 2
-	ObjHTML      ObjectType = 3
-	ObjFile      ObjectType = 4
-	ObjLink      ObjectType = 5
+	ObjImage      ObjectType = 1
+	ObjTextBlock  ObjectType = 2
+	ObjHTML       ObjectType = 3
+	ObjFile       ObjectType = 4
+	ObjLink       ObjectType = 5
+	ObjSectionRef ObjectType = 6 // object_key holds referenced section ID
 )
 
 type SectionObject struct {
@@ -399,6 +400,21 @@ func (s *Store) ListObjects(sectionID string) ([]SectionObject, error) {
 		}
 	}
 	return filtered, nil
+}
+
+// FindSectionRefsByTarget returns all ObjSectionRef objects pointing to targetID across all sections.
+func (s *Store) FindSectionRefsByTarget(targetID string) ([]SectionObject, error) {
+	all, err := scan[SectionObject](s, PrefixObject)
+	if err != nil {
+		return nil, err
+	}
+	var result []SectionObject
+	for _, obj := range all {
+		if obj.Type == ObjSectionRef && obj.ObjectKey == targetID {
+			result = append(result, obj)
+		}
+	}
+	return result, nil
 }
 
 // ─── Inquiry CRUD ─────────────────────────────────────────────────────

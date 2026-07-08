@@ -156,6 +156,7 @@ func (s *Server) setupRoutes() {
 		r.Post("/sections/{sectionId}/objects/upload", adminH.UploadObject)
 		r.Post("/sections/{sectionId}/objects/text", adminH.UploadTextBlock)
 		r.Post("/sections/{sectionId}/objects/link", adminH.CreateLinkObject)
+		r.Post("/sections/{sectionId}/objects/ref", adminH.CreateSectionRefObject)
 		r.Put("/objects/{id}", adminH.UpdateObject)
 		r.Delete("/objects/{id}", adminH.DeleteObject)
 		r.Get("/objects/{id}/content", adminH.GetObjectContent)
